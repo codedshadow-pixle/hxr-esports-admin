@@ -1322,7 +1322,7 @@ body:before{opacity:.09;mix-blend-mode:screen}.navbar{background:rgba(8,9,12,.88
         </div>
 
         <div class="roster-group-label reveal">Starting lineup <span>01—04</span></div>
-        <div class="roster-grid">
+        <div class="roster-grid" id="dynamicPlayers">
           <article class="player-card reveal" data-number="01">
             <div class="player-top"><span class="player-role">Main player</span><span class="player-symbol">01</span></div>
             <div class="player-silhouette">HXR</div>
@@ -1395,7 +1395,7 @@ body:before{opacity:.09;mix-blend-mode:screen}.navbar{background:rgba(8,9,12,.88
           <p>The people responsible for coaching, coordination and leading the HXR organization.</p>
         </div>
 
-        <div class="management-grid">
+        <div class="management-grid" id="dynamicManagement">
           <article class="management-card reveal">
             <div class="player-top"><span class="player-role">Strategy & development</span><span class="player-symbol">CO</span></div>
             <h3>Coach</h3>
@@ -1617,27 +1617,89 @@ body:before{opacity:.09;mix-blend-mode:screen}.navbar{background:rgba(8,9,12,.88
       revealElements.forEach(element => element.classList.add("visible"));
     }
 
-    // Public, read-only roster integration. No admin/authentication code is included.
+    // Public, read-only roster integration.
+    // Staff/management roles are rendered separately from competitive players.
     const HXR_SUPABASE_URL = "https://sitmoiydrwcgvrydjhja.supabase.co";
     const HXR_SUPABASE_PUBLISHABLE_KEY = "sb_publishable_7eIOZi6mN8c5dH9PJclvaw_Cav6Z8gt";
-    const HXR_BUCKET = "hxr-player-screenshots";
-    async function loadArenaRoster(){
-      const cards = [...document.querySelectorAll(".player-card")];
+
+    function normalizeRole(value) {
+      return String(value || "").trim().toLowerCase().replace(/[_-]+/g, " ");
+    }
+
+    function isManagementRole(value) {
+      const role = normalizeRole(value);
+      return /^(owner|co owner|co-owner|founder|co founder|co-founder|manager|team manager|coach|head coach|assistant coach|staff|support staff|management|team management|operations|team lead|team leader)$/.test(role);
+    }
+
+    function memberName(member, index) {
+      return safeText(member.player_name || member.name || member.ign || `HXR Member ${index + 1}`);
+    }
+
+    function memberCard(member, index, management = false) {
+      const name = memberName(member, index);
+      const ign = safeText(member.ign || member.in_game_name || member.player_name || member.name || "Not added");
+      const role = safeText(member.role || (management ? "Staff" : "Player"));
+      const level = safeText(member.level || "Not added");
+      const rank = safeText(member.rank || "Not added");
+      const uid = safeText(member.bgmi_uid || member.uid || "Not added");
+      const shot = member.screenshot_url
+        ? `<img class="database-photo" src="${safeAttr(member.screenshot_url)}" alt="${ign} profile screenshot" loading="lazy">`
+        : `<div class="screenshot-slot"><b>HXR</b><small>${management ? "TEAM MANAGEMENT" : "PLAYER PROFILE"}</small></div>`;
+
+      if (management) {
+        const initials = role.toUpperCase().includes("OWNER") ? "OW" :
+          role.toUpperCase().includes("COACH") ? "CO" :
+          role.toUpperCase().includes("MANAGER") ? "MG" : "ST";
+        return `<article class="management-card reveal visible">
+          <div class="player-top"><span class="player-role">${role}</span><span class="player-symbol">${initials}</span></div>
+          <h3>${name}</h3>
+          <p>${role} · HEXORA Esports</p>
+          <div class="profile-details">
+            <div class="detail-row"><span>IGN</span><strong>${ign}</strong></div>
+            <div class="detail-row"><span>Level</span><strong>${level}</strong></div>
+            <div class="detail-row"><span>BGMI UID</span><strong>${uid}</strong></div>
+          </div>${shot}</article>`;
+      }
+
+      return `<article class="player-card reveal visible" data-number="${String(index + 1).padStart(2, "0")}">
+        <div class="player-top"><span class="player-role">${role}</span><span class="player-symbol">${String(index + 1).padStart(2, "0")}</span></div>
+        <div class="player-silhouette">HXR</div><h3 class="player-name">${name}</h3>
+        <div class="profile-details">
+          <div class="detail-row"><span>IGN</span><strong>${ign}</strong></div>
+          <div class="detail-row"><span>Level</span><strong>${level}</strong></div>
+          <div class="detail-row"><span>Rank</span><strong>${rank}</strong></div>
+          <div class="detail-row"><span>BGMI UID</span><strong>${uid}</strong></div>
+        </div>${shot}</article>`;
+    }
+
+    async function loadArenaRoster() {
       try {
         const db = window.supabase.createClient(HXR_SUPABASE_URL, HXR_SUPABASE_PUBLISHABLE_KEY);
-        const {data,error} = await db.from("team_members").select("*").order("sort_order",{ascending:true}).order("created_at",{ascending:true});
-        if(error) throw error;
-        if(!Array.isArray(data)||!data.length) return;
-        const grid = document.querySelector(".roster-grid"); if(!grid) return;
-        grid.innerHTML = data.map((m,i)=>{
-          const name = safeText(m.player_name || m.name || m.ign || `HXR Player ${i+1}`);
-          const ign = safeText(m.ign || m.in_game_name || name);
-          const role = safeText(m.role || "Player");
-          const level = safeText(m.level || "Not added");
-          const shot = m.screenshot_url ? `<img class="database-photo" src="${safeAttr(m.screenshot_url)}" alt="${ign} player screenshot" loading="lazy">` : `<div class="screenshot-slot"><b>HXR</b><small>PLAYER PROFILE</small></div>`;
-          return `<article class="player-card reveal visible" data-number="${String(i+1).padStart(2,'0')}"><div class="player-top"><span class="player-role">${role}</span><span class="player-symbol">${String(i+1).padStart(2,'0')}</span></div><div class="player-silhouette">HXR</div><h3 class="player-name">${name}</h3><div class="profile-details"><div class="detail-row"><span>IGN</span><strong>${ign}</strong></div><div class="detail-row"><span>Level</span><strong>${level}</strong></div></div>${shot}</article>`;
-        }).join("");
-      } catch(err) { console.info("Arena roster fallback shown; public roster could not be loaded.",err); }
+        const { data, error } = await db.from("team_members").select("*")
+          .order("sort_order", { ascending: true })
+          .order("created_at", { ascending: true });
+        if (error) throw error;
+        if (!Array.isArray(data) || !data.length) return;
+
+        const playersGrid = document.getElementById("dynamicPlayers");
+        const managementGrid = document.getElementById("dynamicManagement");
+        const staff = data.filter(member => isManagementRole(member.role));
+        const players = data.filter(member => !isManagementRole(member.role));
+
+        if (playersGrid && players.length) {
+          playersGrid.innerHTML = players.map((member, i) => memberCard(member, i, false)).join("");
+        } else if (playersGrid) {
+          playersGrid.innerHTML = '<div class="roster-empty">No competitive players have been added yet.</div>';
+        }
+
+        if (managementGrid) {
+          managementGrid.innerHTML = staff.length
+            ? staff.map((member, i) => memberCard(member, i, true)).join("")
+            : '<div class="roster-empty">No management or staff profiles have been added yet.</div>';
+        }
+      } catch (err) {
+        console.info("Arena roster fallback shown; public roster could not be loaded.", err);
+      }
     }
     function safeText(v){return String(v??"").replace(/[&<>\"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'\"':"&quot;","'":"&#39;"}[c]));}
     function safeAttr(v){return safeText(v).replace(/`/g,"&#96;");}
